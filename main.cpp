@@ -102,7 +102,99 @@ int multiply_random_matrices(const std::function<Matrix(Matrix, Matrix)>& algori
     return elapsed.count();
 }
 
+int MAX_NAIVE_MULTIPLICATION_SIZE = 64;
+Matrix strassen_recursive(const Matrix& A, const Matrix& B) {
+    int n = A.rows;
+
+    if (n <= MAX_NAIVE_MULTIPLICATION_SIZE) {
+        return multiply_naive(A, B);
+    }
+
+    int k = n / 2;
+
+    Matrix a11(k, k), a12(k, k), a21(k, k), a22(k, k);
+    Matrix b11(k, k), b12(k, k), b21(k, k), b22(k, k);
+
+    for (int i = 0; i < k; ++i) {
+        for (int j = 0; j < k; ++j) {
+            a11(i, j) = A(i, j);
+            a12(i, j) = A(i, j + k);
+            a21(i, j) = A(i + k, j);
+            a22(i, j) = A(i + k, j + k);
+
+            b11(i, j) = B(i, j);
+            b12(i, j) = B(i, j + k);
+            b21(i, j) = B(i + k, j);
+            b22(i, j) = B(i + k, j + k);
+        }
+    }
+
+    // P1 = (A11 + A22)(B11 + B22)
+    Matrix p1 = strassen_recursive(add(a11, a22), add(b11, b22));
+    // P2 = (A21 + A22)B11
+    Matrix p2 = strassen_recursive(add(a21, a22), b11);
+    // P3 = A11(B12 - B22)
+    Matrix p3 = strassen_recursive(a11, subtract(b12, b22));
+    // P4 = A22(B21 - B11)
+    Matrix p4 = strassen_recursive(a22, subtract(b21, b11));
+    // P5 = (A11 + A12)B22
+    Matrix p5 = strassen_recursive(add(a11, a12), b22);
+    // P6 = (A21 - A11)(B11 + B12)
+    Matrix p6 = strassen_recursive(subtract(a21, a11), add(b11, b12));
+    // P7 = (A12 - A22)(B21 + B22)
+    Matrix p7 = strassen_recursive(subtract(a12, a22), add(b21, b22));
+
+    Matrix C(n, n);
+    for (int i = 0; i < k; ++i) {
+        for (int j = 0; j < k; ++j) {
+            // C11 = P1 + P4 - P5 + P7
+            C(i, j) = p1(i, j) + p4(i, j) - p5(i, j) + p7(i, j);
+            // C12 = P3 + P5
+            C(i, j + k) = p3(i, j) + p5(i, j);
+            // C21 = P2 + P4
+            C(i + k, j) = p2(i, j) + p4(i, j);
+            // C22 = P1 - P2 + P3 + P6
+            C(i + k, j + k) = p1(i, j) - p2(i, j) + p3(i, j) + p6(i, j);
+        }
+    }
+
+    return C;
+}
+
+Matrix strassen_multiply(const Matrix& A, const Matrix& B) {
+    int max_dim = std::max({A.rows, A.cols, B.cols});
+
+    int n = 1;
+    while (n < max_dim) n *= 2;
+
+    // Padding matrices to the size n by n
+    Matrix A_padded(n, n), B_padded(n, n);
+    for (int i = 0; i < A.rows; ++i)
+        for (int j = 0; j < A.cols; ++j)
+            A_padded(i, j) = A(i, j);
+
+    for (int i = 0; i < B.rows; ++i)
+        for (int j = 0; j < B.cols; ++j)
+            B_padded(i, j) = B(i, j);
+
+    Matrix C_padded = strassen_recursive(A_padded, B_padded);
+
+    // Cutting the result of the right size
+    Matrix C(A.rows, B.cols);
+    for (int i = 0; i < A.rows; ++i)
+        for (int j = 0; j < B.cols; ++j)
+            C(i, j) = C_padded(i, j);
+
+    return C;
+}
+
 int main() {
     //matrix_multiplication_test();
-    std::cout << multiply_random_matrices(multiply_naive, 128);
+    int size = 2;
+    for(int i = 0;i < 12;i ++) {
+        std::cout << "Matrix size: " << size << std::endl;
+        std::cout << "Naive algorithm: " << multiply_random_matrices(multiply_naive, size) << std::endl;
+        std::cout << "Strassen multiplication algorithm: " << multiply_random_matrices(strassen_multiply, size) << std::endl;
+        size *= 2;
+    }
 }
