@@ -162,6 +162,26 @@ Matrix strassen_recursive(const Matrix& A, const Matrix& B) {
     return C;
 }
 
+Matrix pad_matrix(const Matrix& A, int size) {
+    if(A.rows == size && A.cols == size)
+        return A;
+    Matrix A_padded(size, size);
+    for (int i = 0; i < A.rows; ++i)
+        for (int j = 0; j < A.cols; ++j)
+            A_padded(i, j) = A(i, j);
+    return A_padded;
+}
+
+Matrix unpad_matrix(const Matrix& A, int target_sizeX, int target_sizeY) {
+    if(A.rows == target_sizeX && A.cols == target_sizeY)
+        return A;
+    Matrix A_unpadded(target_sizeX, target_sizeY);
+    for (int i = 0; i < target_sizeX; ++i)
+        for (int j = 0; j < target_sizeY; ++j)
+            A_unpadded(i, j) = A(i, j);
+    return A_unpadded;
+}
+
 Matrix strassen_multiply(const Matrix& A, const Matrix& B) {
     int max_dim = std::max({A.rows, A.cols, B.cols});
 
@@ -235,24 +255,134 @@ Matrix winograd_multiply(const Matrix& A, const Matrix& B) {
     return C;
 }
 
+void split_4x4(const Matrix& A, std::vector<std::vector<Matrix>>& blocks) {
+    int new_n = A.rows / 4;
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            blocks[i][j] = Matrix(new_n, new_n);
+            for (int r = 0; r < new_n; ++r) {
+                for (int c = 0; c < new_n; ++c) {
+                    blocks[i][j](r, c) = A(i * new_n + r, j * new_n + c);
+                }
+            }
+        }
+    }
+}
 
+Matrix join_4x4(const std::vector<std::vector<Matrix>>& blocks, int n) {
+    Matrix C(n, n);
+    int new_n = n / 4;
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            const Matrix& block = blocks[i][j];
+            for (int r = 0; r < new_n; ++r) {
+                for (int c = 0; c < new_n; ++c) {
+                    C(i * new_n + r, j * new_n + c) = block(r, c);
+                }
+            }
+        }
+    }
+    return C;
+}
+
+Matrix winogradov_recursive_step(const Matrix& A, const Matrix& B) {
+    int n = A.rows;
+
+    if (n <= MAX_NAIVE_MULTIPLICATION_SIZE) {
+        return multiply_naive(A, B);
+    }
+
+    int block_size = n / 4;
+    std::vector<std::vector<Matrix>> A_blocks(4, std::vector<Matrix>(4, Matrix(block_size, block_size)));
+    std::vector<std::vector<Matrix>> B_blocks(4, std::vector<Matrix>(4, Matrix(block_size, block_size)));
+
+    split_4x4(A, A_blocks);
+    split_4x4(B, B_blocks);
+
+    // Winograd Inner Product, but for matrices ---
+
+    // Row Factors for A (8 recursive multiplications)
+    // row_factor[i] = A[i][0]*A[i][1] + A[i][2]*A[i][3]
+    std::vector<Matrix> row_factors(4, Matrix(block_size, block_size));
+    for(int i = 0; i < 4; ++i) {
+        Matrix p1 = winogradov_recursive_step(A_blocks[i][0], A_blocks[i][1]);
+        Matrix p2 = winogradov_recursive_step(A_blocks[i][2], A_blocks[i][3]);
+        row_factors[i] = add(p1, p2);
+    }
+
+    // Col Factors for B (8 recursive multiplications)
+    // col_factor[j] = B[0][j]*B[1][j] + B[2][j]*B[3][j]
+    std::vector<Matrix> col_factors(4, Matrix(block_size, block_size));
+    for(int j = 0; j < 4; ++j) {
+        Matrix p1 = winogradov_recursive_step(B_blocks[0][j], B_blocks[1][j]);
+        Matrix p2 = winogradov_recursive_step(B_blocks[2][j], B_blocks[3][j]);
+        col_factors[j] = add(p1, p2);
+    }
+
+    // Core (32 recursive multiplications)
+    std::vector<std::vector<Matrix>> C_blocks(4, std::vector<Matrix>(4, Matrix(block_size, block_size)));
+
+    for(int i = 0; i < 4; ++i) {
+        for(int j = 0; j < 4; ++j) {
+            // (A[i][0] + B[1][j]) * (A[i][1] + B[0][j])
+            Matrix t1 = winogradov_recursive_step(
+                add(A_blocks[i][0], B_blocks[1][j]),
+                add(A_blocks[i][1], B_blocks[0][j])
+            );
+
+            // (A[i][2] + B[3][j]) * (A[i][3] + B[2][j])
+            Matrix t2 = winogradov_recursive_step(
+                add(A_blocks[i][2], B_blocks[3][j]),
+                add(A_blocks[i][3], B_blocks[2][j])
+            );
+
+            // C[i][j] = (t1 + t2) - row_factors[i] - col_factors[j]
+            Matrix sum = add(t1, t2);
+            C_blocks[i][j] = subtract(subtract(sum, row_factors[i]), col_factors[j]);
+        }
+    }
+
+    return join_4x4(C_blocks, n);
+}
+
+Matrix winogradov_recursive_4x4(const Matrix& A, const Matrix& B) {
+    int n = A.rows;
+    int target_n = 4;
+    while (target_n < n) target_n *= 4;
+    if (target_n / 4 >= n && target_n != 4) target_n /= 4;
+    while (target_n < std::max({A.rows, A.cols, B.cols})) target_n *= 4;
+
+    Matrix A_pad = pad_matrix(A, target_n);
+    Matrix B_pad = pad_matrix(B, target_n);
+
+    Matrix C_pad = winogradov_recursive_step(A_pad, B_pad);
+
+    return unpad_matrix(C_pad, A.rows, B.cols);
+}
 
 int main() {
     std::ofstream results("benchmark_results.csv");
-    results << "Size,Naive,Strassen,Vinogradov\n";
+    results << "Size,Naive,Strassen,Winogradov,WinogradovRecursive\n";
 
-    int size = 2;
-    for(int i = 0; i < 9; i++) {
+    int size = 64;
+    while(size <= 1024) {
         std::cout << "Benchmarking size: " << size << "...";
 
+        std::cout << "\n\tNaive...";
         double time_naive = multiply_random_matrices(multiply_naive, size);
+        std::cout << "done: " << time_naive << "\n\tStrassen...";
         double time_strassen = multiply_random_matrices(strassen_multiply, size);
-        double time_vinogradov = multiply_random_matrices(winograd_multiply, size);
+        std::cout << "done:" << time_strassen <<"\n\tWinograd...";
+        double time_winogradov = multiply_random_matrices(winograd_multiply, size);
+        std::cout << "done: " << time_winogradov << "\n\tWinograd recursive...";
+        double time_winogradov_recursive = multiply_random_matrices(winogradov_recursive_4x4, size);
+        std::cout << "done: " << time_winogradov_recursive << "\n";
 
-        results << size << "," << time_naive << "," << time_strassen << "," << time_vinogradov << "\n";
+        results << size << "," << time_naive << "," << time_strassen << "," << time_winogradov << "," <<
+            time_winogradov_recursive << "\n";
         size *= 2;
 
-        std::cout << "done" << std::endl;
+        std::cout << "\n\n";
     }
     results.close();
     return 0;
