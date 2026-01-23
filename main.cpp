@@ -189,19 +189,67 @@ Matrix strassen_multiply(const Matrix& A, const Matrix& B) {
     return C;
 }
 
+Matrix winograd_multiply(const Matrix& A, const Matrix& B) {
+    int N = A.rows;
+    int M = A.cols;
+    int P = B.cols;
+
+    Matrix C(N, P);
+
+    // Precalculating factiroals for rows
+    std::vector<double> row_factor(N);
+    for (int i = 0; i < N; ++i) {
+        row_factor[i] = 0.0;
+        for (int j = 0; j < M / 2; ++j) {
+            row_factor[i] += A(i, 2 * j) * A(i, 2 * j + 1);
+        }
+    }
+
+    // Precalculating factorials for columns
+    std::vector<double> col_factor(P);
+    for (int j = 0; j < P; ++j) {
+        col_factor[j] = 0.0;
+        for (int i = 0; i < M / 2; ++i) {
+            col_factor[j] += B(2 * i, j) * B(2 * i + 1, j);
+        }
+    }
+
+    for (int i = 0; i < N; ++i) {
+        for (int j = 0; j < P; ++j) {
+            double sum = 0.0;
+            for (int k = 0; k < M / 2; ++k) {
+                sum += (A(i, 2 * k) + B(2 * k + 1, j)) * (A(i, 2 * k + 1) + B(2 * k, j));
+            }
+            C(i, j) = sum - row_factor[i] - col_factor[j];
+        }
+    }
+
+    if (M % 2 != 0) {
+        for (int i = 0; i < N; ++i) {
+            for (int j = 0; j < P; ++j) {
+                C(i, j) += A(i, M - 1) * B(M - 1, j);
+            }
+        }
+    }
+
+    return C;
+}
+
+
 
 int main() {
     std::ofstream results("benchmark_results.csv");
-    results << "Size,Naive,Strassen\n";
+    results << "Size,Naive,Strassen,Vinogradov\n";
 
     int size = 2;
-    for(int i = 0; i < 10; i++) {
+    for(int i = 0; i < 9; i++) {
         std::cout << "Benchmarking size: " << size << "...";
 
         double time_naive = multiply_random_matrices(multiply_naive, size);
         double time_strassen = multiply_random_matrices(strassen_multiply, size);
+        double time_vinogradov = multiply_random_matrices(winograd_multiply, size);
 
-        results << size << "," << time_naive << "," << time_strassen << "\n";
+        results << size << "," << time_naive << "," << time_strassen << "," << time_vinogradov << "\n";
         size *= 2;
 
         std::cout << "done" << std::endl;
