@@ -5,6 +5,7 @@
 #include <random>
 #include <functional>
 #include <chrono>
+#include <fstream>
 
 // one dimensional array will be faster than two dimensional, because processor will need to wait for responce
 // from memory only once, while using a pointer (instead of going to the list of pointers, and only then to the element)
@@ -188,13 +189,23 @@ Matrix strassen_multiply(const Matrix& A, const Matrix& B) {
     return C;
 }
 
+
 int main() {
-    //matrix_multiplication_test();
+    std::ofstream results("benchmark_results.csv");
+    results << "Size,Naive,Strassen\n";
+
     int size = 2;
-    for(int i = 0;i < 12;i ++) {
-        std::cout << "Matrix size: " << size << std::endl;
-        std::cout << "Naive algorithm: " << multiply_random_matrices(multiply_naive, size) << std::endl;
-        std::cout << "Strassen multiplication algorithm: " << multiply_random_matrices(strassen_multiply, size) << std::endl;
+    for(int i = 0; i < 10; i++) {
+        std::cout << "Benchmarking size: " << size << "...";
+
+        double time_naive = multiply_random_matrices(multiply_naive, size);
+        double time_strassen = multiply_random_matrices(strassen_multiply, size);
+
+        results << size << "," << time_naive << "," << time_strassen << "\n";
         size *= 2;
+
+        std::cout << "done" << std::endl;
     }
+    results.close();
+    return 0;
 }
