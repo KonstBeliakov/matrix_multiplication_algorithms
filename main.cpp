@@ -6,6 +6,24 @@
 #include <functional>
 #include <chrono>
 #include <fstream>
+#include <utility>
+#include <tuple>
+
+
+// For counting memory usage we need to override new and delete operators
+size_t current_usage = 0;
+size_t peak_usage = 0;
+
+void* operator new(size_t size) {
+    current_usage += size;
+    if (current_usage > peak_usage) peak_usage = current_usage;
+    return malloc(size);
+}
+
+void operator delete(void* ptr, size_t size) noexcept {
+    current_usage -= size;
+    free(ptr);
+}
 
 // one dimensional array will be faster than two dimensional, because processor will need to wait for responce
 // from memory only once, while using a pointer (instead of going to the list of pointers, and only then to the element)
@@ -92,15 +110,18 @@ Matrix random_matrix(int rows, int columns, int min_value=-1000000, int max_valu
     return m;
 }
 
-// returns time of multiplication in milliseconds)
-int multiply_random_matrices(const std::function<Matrix(Matrix, Matrix)>& algorithm, int size) {
+// returns time of multiplication (in milliseconds) and used memory (in bytes)
+std::pair<int, int> multiply_random_matrices(const std::function<Matrix(Matrix, Matrix)>& algorithm, int size) {
+    int memory_usage = current_usage;
+    peak_usage = 0;
     Matrix m1 = random_matrix(size, size);
     Matrix m2 = random_matrix(size, size);
     auto start = std::chrono::high_resolution_clock::now();
     algorithm(m1, m2);
     auto end = std::chrono::high_resolution_clock::now();
+    int peak_algorithm_memory_usage = peak_usage - memory_usage;
     std::chrono::duration<double, std::milli> elapsed = end - start;
-    return elapsed.count();
+    return std::pair<int, int>(elapsed.count(), peak_algorithm_memory_usage);
 }
 
 int MAX_NAIVE_MULTIPLICATION_SIZE = 64;
@@ -362,24 +383,26 @@ Matrix winogradov_recursive_4x4(const Matrix& A, const Matrix& B) {
 
 int main() {
     std::ofstream results("benchmark_results.csv");
-    results << "Size,Naive,Strassen,Winogradov,WinogradovRecursive\n";
+    results << "Size,NaiveTime,NaiveMemory,StrassenTime,StrassenMemory,WinogradovTime,WinogradovMemory,WinogradovRecursiveTime,WinogradovRecursiveMemory\n";
 
     int size = 64;
     while(size <= 1024) {
         std::cout << "Benchmarking size: " << size << "...";
 
         std::cout << "\n\tNaive...";
-        double time_naive = multiply_random_matrices(multiply_naive, size);
-        std::cout << "done: " << time_naive << "\n\tStrassen...";
-        double time_strassen = multiply_random_matrices(strassen_multiply, size);
-        std::cout << "done:" << time_strassen <<"\n\tWinograd...";
-        double time_winogradov = multiply_random_matrices(winograd_multiply, size);
-        std::cout << "done: " << time_winogradov << "\n\tWinograd recursive...";
-        double time_winogradov_recursive = multiply_random_matrices(winogradov_recursive_4x4, size);
-        std::cout << "done: " << time_winogradov_recursive << "\n";
+        auto [time_naive, memory_naive] = multiply_random_matrices(multiply_naive, size);
+        std::cout << "done: time:" << time_naive << " memory: " << memory_naive << "\n\tStrassen...";
+        auto [time_strassen, memory_strassen] = multiply_random_matrices(strassen_multiply, size);
+        std::cout << "done: time:" << time_strassen << " memory: " << memory_strassen <<"\n\tWinograd...";
+        auto [time_winogradov, memory_winogradov] = multiply_random_matrices(winograd_multiply, size);
+        std::cout << "done: time:" << time_winogradov <<" memory: " << memory_winogradov << "\n\tWinograd recursive...";
+        auto [time_winogradov_recursive, memory_winogradov_recursive] = multiply_random_matrices(winogradov_recursive_4x4, size);
+        std::cout << "done: time:" << time_winogradov_recursive << " memory: " << memory_winogradov_recursive << "\n";
 
-        results << size << "," << time_naive << "," << time_strassen << "," << time_winogradov << "," <<
-            time_winogradov_recursive << "\n";
+        results << size << "," << time_naive << "," << memory_naive << "," <<
+            time_strassen << "," << memory_strassen << "," <<
+                time_winogradov << "," << memory_winogradov << "," <<
+            time_winogradov_recursive << "," << memory_winogradov_recursive << "\n";
         size *= 2;
 
         std::cout << "\n\n";
