@@ -381,12 +381,12 @@ Matrix winogradov_recursive_4x4(const Matrix& A, const Matrix& B) {
     return unpad_matrix(C_pad, A.rows, B.cols);
 }
 
-int main() {
+void test_different_algorithms(int min_size=64, int max_size=2048) {
     std::ofstream results("benchmark_results.csv");
     results << "Size,NaiveTime,NaiveMemory,StrassenTime,StrassenMemory,WinogradovTime,WinogradovMemory,WinogradovRecursiveTime,WinogradovRecursiveMemory\n";
 
-    int size = 64;
-    while(size <= 1024) {
+    int size = min_size;
+    while(size <= max_size) {
         std::cout << "Benchmarking size: " << size << "...";
 
         std::cout << "\n\tNaive...";
@@ -408,19 +408,22 @@ int main() {
         std::cout << "\n\n";
     }
     results.close();
+}
 
-    std::ofstream results_time_strassen("optimal_Strassen_matirx_size_time.csv");
-    std::ofstream results_memory_strassen("optimal_Strassen_matirx_size_time.csv");
-    results_time_strassen << "Size,8,16,32,64,128,256\n";
-    results_memory_strassen << "Size,8,16,32,64,128,256\n";
-    size = 64;
-    while(size <= 1024) {
-        std::cout << "Benchmarking size: " << size << "...";
+void test_algorithm_for_different_switching_size(std::function<Matrix(Matrix, Matrix)> algorithm, std::string algorithm_name, int min_size=64, int max_size=2048) {
+    std::ofstream results_time_strassen("optimal_" + algorithm_name +"_matrix_size_time.csv");
+    std::ofstream results_memory_strassen("optimal" + algorithm_name + "_matrix_size_memory.csv");
+    results_time_strassen << "Size,8,16,32,64,128,256,512,1024\n";
+    results_memory_strassen << "Size,8,16,32,64,128,256,512,1024\n";
+    int size = min_size;
+
+    while(size <= max_size) {
+        std::cout << "Benchmarking size: " << size << "...\n";
+        results_time_strassen << size;
+        results_memory_strassen << size;
         results_time_strassen << size;
         MAX_NAIVE_MULTIPLICATION_SIZE = 8;
-        results_memory_strassen << MAX_NAIVE_MULTIPLICATION_SIZE;
-        results_time_strassen << MAX_NAIVE_MULTIPLICATION_SIZE;
-        while(MAX_NAIVE_MULTIPLICATION_SIZE <= 256) {
+        while(MAX_NAIVE_MULTIPLICATION_SIZE <= 1024) {
             std::cout << "\tmax naive multiplication matrix: " << MAX_NAIVE_MULTIPLICATION_SIZE << "...";
             auto [time_strassen, memory_strassen] = multiply_random_matrices(strassen_multiply, size);
             std::cout << "done time:" << time_strassen << " memory: " << memory_strassen << std::endl;
@@ -434,5 +437,12 @@ int main() {
         size *= 2;
     }
     results_time_strassen.close();
+    results_memory_strassen.close();
+}
+
+int main() {
+    test_different_algorithms();
+    test_algorithm_for_different_switching_size(strassen_multiply, "Strassen");
+    test_algorithm_for_different_switching_size(winogradov_recursive_4x4, "WinogradovRecursive");
     return 0;
 }
