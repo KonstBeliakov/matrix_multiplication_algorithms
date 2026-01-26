@@ -408,5 +408,31 @@ int main() {
         std::cout << "\n\n";
     }
     results.close();
+
+    std::ofstream results_time_strassen("optimal_Strassen_matirx_size_time.csv");
+    std::ofstream results_memory_strassen("optimal_Strassen_matirx_size_time.csv");
+    results_time_strassen << "Size,8,16,32,64,128,256\n";
+    results_memory_strassen << "Size,8,16,32,64,128,256\n";
+    size = 64;
+    while(size <= 1024) {
+        std::cout << "Benchmarking size: " << size << "...";
+        results_time_strassen << size;
+        MAX_NAIVE_MULTIPLICATION_SIZE = 8;
+        results_memory_strassen << MAX_NAIVE_MULTIPLICATION_SIZE;
+        results_time_strassen << MAX_NAIVE_MULTIPLICATION_SIZE;
+        while(MAX_NAIVE_MULTIPLICATION_SIZE <= 256) {
+            std::cout << "\tmax naive multiplication matrix: " << MAX_NAIVE_MULTIPLICATION_SIZE << "...";
+            auto [time_strassen, memory_strassen] = multiply_random_matrices(strassen_multiply, size);
+            std::cout << "done time:" << time_strassen << " memory: " << memory_strassen << std::endl;
+            MAX_NAIVE_MULTIPLICATION_SIZE *= 2;
+            results_time_strassen << "," << time_strassen;
+            results_memory_strassen << "," << memory_strassen;
+        }
+        std::cout << "\n\n";
+        results_time_strassen << "\n";
+        results_memory_strassen << "\n";
+        size *= 2;
+    }
+    results_time_strassen.close();
     return 0;
 }
